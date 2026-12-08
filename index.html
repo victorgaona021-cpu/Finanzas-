@@ -61,11 +61,11 @@ function cardInfo(c){
 const dueFor=(c,s)=>{const d=pd(s);let k=mk(d.getFullYear(),d.getMonth(),+c.cut);if(k<d)k=mk(d.getFullYear(),d.getMonth()+1,+c.cut);let p=mk(k.getFullYear(),k.getMonth(),+c.pay);if(p<=k)p=mk(k.getFullYear(),k.getMonth()+1,+c.pay);return iso(p)};
 const used=c=>(+c.debt0||0)+sum(S.exp,x=>x.card===c.name&&x.date>=(c.added||"2000-01-01"))-sum(S.pagos,p=>p.card===c.name);
 
-function resv(T,ew){let R=0,wk=0;const list=[];
+function resv(T,ew,at){at=at||T;let R=0,wk=0;const list=[];
   S.fix.filter(f=>f.type==="g").forEach(f=>{
     const nd=occ(f,ew,iso(addD(T,70)))[0];if(!nd)return;
     const bh=occ(f,iso(addD(pd(nd),-70)),iso(addD(pd(nd),-1))),pv=bh.length?bh[bh.length-1]:iso(addD(pd(nd),-30));
-    const cyc=Math.max(1,Math.round((pd(nd)-pd(pv))/864e5)),el=Math.min(cyc,Math.max(0,Math.round((T-pd(pv))/864e5)));
+    const cyc=Math.max(1,Math.round((pd(nd)-pd(pv))/864e5)),el=Math.min(cyc,Math.max(0,Math.round((at-pd(pv))/864e5)));
     const so=f.amt*el/cyc;R+=so;wk+=f.amt*7/cyc;list.push({f,nd,sofar:so})});
   S.cards.forEach(c=>{const i=cardInfo(c);if(i.due>pd(ew)&&i.amount>0){R+=i.amount;list.push({f:{name:"Tarjeta "+c.name,amt:i.amount},nd:iso(i.due),sofar:i.amount})}});
   list.sort((a,b)=>a.nd<b.nd?-1:1);return{R,wk,list}}
@@ -84,13 +84,15 @@ function calc(){
   const a0=main+cash+mp+ah+w.i-w.o-mpT-ah;
   const tgt=Math.round(avgW*(S.cfg.rate||0)/100),wst=iso(addD(T,-((T.getDay()+6)%7))),H=(S.hist||[]).slice().sort((a,b)=>a.ts-b.ts),wsT=pd(wst).getTime();
   let bl=null;H.forEach(h=>{if(h.ts<wsT)bl=h});if(!bl)bl=H[0]||null;
-  const moved=bl?Math.max(0,ah-bl.ah):0;
+  const mv0=bl?Math.max(0,ah-bl.ah):0,moved=mv0<10?0:mv0;
   let sv=Math.max(0,Math.min(tgt-moved,a0));
   let libre=a0-sv;
   const ws=iso(addD(T,-((T.getDay()+6)%7)));
   S.exp.forEach(x=>{const c=S.cards.find(c=>c.name===x.card);if(c&&x.date>=ws&&x.date<=t&&dueFor(c,x.date)!==iso(cardInfo(c).due))libre-=x.amount});
-  let cap=null;if(+S.cfg.gustos>0){const sp=sum(S.exp,x=>x.date>=ws&&x.date<=t);cap=Math.max(0,+S.cfg.gustos-sp);const a1=libre+sv;libre=Math.min(a1,cap);sv=Math.max(0,a1-libre)}
-  return{ok,cap,moved,tgt,main,cash,mp,ah,w,m,mpT,sv,libre,late,rv,days:(7-T.getDay())%7+1};
+  const sv0=sv;let cap=null;const a1=libre+sv;if(+S.cfg.gustos>0){const sp=sum(S.exp,x=>x.date>=ws&&x.date<=t);cap=Math.max(0,+S.cfg.gustos-sp);libre=Math.min(a1,cap);sv=Math.max(0,a1-libre)}
+  const hoy=cap!=null?Math.min(cap,a1-w.i):libre-w.i,ritmo=cap!=null?+S.cfg.gustos:Math.max(0,Math.round(avgW-rv.wk-tgt)),age=ok?Math.round((T-pd(sn.date))/864e5):0;
+  const rvE=resv(T,ew,pd(ew)),cierre=a1+(mpT-rvE.R)-sv0,gastado=sum(S.exp,x=>x.date>=ws&&x.date<=t),budget=cap!=null?+S.cfg.gustos:ritmo,quedan=budget>0?Math.min(budget-gastado,cierre):hoy;
+  return{ok,cap,hoy,ritmo,age,cierre,gastado,budget,quedan,avgW,moved,tgt,main,cash,mp,ah,w,m,mpT,sv,libre,late,rv,days:(7-T.getDay())%7+1};
 }
 
 function bestCard(){
@@ -100,32 +102,33 @@ function bestCard(){
 }
 
 function vPlan(){
-  const k=calc(),dl=k.libre/k.days,b=bestCard();
+  const k=calc(),dl=k.ritmo/7,b=bestCard();
   const row=(n,sh,hv,note)=>`<div class="row"><div>${n}<div class="mu">${note}</div></div><div style="text-align:right"><b>${M(sh)}</b><div class="mu">tienes ${M(hv)}</div></div></div>`;
-  let tips=[];const pendH=k.late.length?`<h2>Pendientes de pago</h2><div class="c">${k.late.map(x=>`<div class="row"><div>${esc(x.f.name)}<div class="mu">venció el ${x.dt}</div></div><div><b>${M(x.f.amt)}</b> <button class="x" style="color:var(--ac)" onclick="payFix('${x.k}')">Ya pagué</button></div></div>`).join("")}</div>`:"";const nxt=k.rv.list.length?`<h2>Pagos que vienen</h2><div class="c"><div class="mu" style="margin-bottom:6px">Para no juntarlos al final, aparta unos <b>${M(k.rv.wk)}</b> por semana.</div>${k.rv.list.map(x=>`<div class="row"><div>${esc(x.f.name)}<div class="mu">vence ${fmtD(pd(x.nd))} · ya deberías llevar ${M(x.sofar)}</div></div><b>${M(x.f.amt)}</b></div>`).join("")}</div>`:"";const brk=`<h2>Cómo salió el número</h2><div class="c"><div class="row"><span>Tienes ahora (cuentas + efectivo + MP)</span><b>${M(k.main+k.cash+k.mp)}</b></div><div class="row"><span>+ Ingresos de esta semana</span><b>${M(k.w.i)}</b></div><div class="row"><span>− Pagos de esta semana y pendientes</span><b>${M(k.w.o)}</b></div><div class="row"><span>− Apartado para pagos que vienen</span><b>${M(k.mpT)}</b></div><div class="row"><span>− Ahorro de la semana</span><b>${M(k.sv)}</b></div><div class="row"><span>= Libre</span><b>${M(k.libre)}</b></div></div>`;
+  let tips=[];const pendH=k.late.length?`<h2>Pendientes de pago</h2><div class="c">${k.late.map(x=>`<div class="row"><div>${esc(x.f.name)}<div class="mu">venció el ${x.dt}</div></div><div><b>${M(x.f.amt)}</b> <button class="x" style="color:var(--ac)" onclick="payFix('${x.k}')">Ya pagué</button></div></div>`).join("")}</div>`:"";const nxt=k.rv.list.length?`<h2>Pagos que vienen</h2><div class="c"><div class="mu" style="margin-bottom:6px">Para no juntarlos al final, aparta unos <b>${M(k.rv.wk)}</b> por semana.</div>${k.rv.list.map(x=>`<div class="row"><div>${esc(x.f.name)}<div class="mu">vence ${fmtD(pd(x.nd))} · ya deberías llevar ${M(x.sofar)}</div></div><b>${M(x.f.amt)}</b></div>`).join("")}</div>`:"";const brk=k.cap!=null?`<h2>Cómo salió el número</h2><div class="c"><div class="row"><span>Tope de gustos de la semana</span><b>${M(k.budget)}</b></div><div class="row"><span>− Gastado esta semana</span><b>${M(k.gastado)}</b></div><div class="row"><span>= Te quedan</span><b>${M(k.quedan)}</b></div><div class="mu" style="padding-top:8px">Colchón real al cierre de la semana: ${M(k.cierre)}.</div></div>`:`<h2>Cómo salió el número</h2><div class="c"><div class="row"><span>Tu ingreso semanal</span><b>${M(k.avgW)}</b></div><div class="row"><span>− Apartar para pagos fijos</span><b>${M(k.rv.wk)}</b></div><div class="row"><span>− Ahorro</span><b>${M(k.tgt)}</b></div><div class="row"><span>= Presupuesto semanal</span><b>${M(k.budget)}</b></div><div class="row"><span>− Gastado esta semana</span><b>${M(k.gastado)}</b></div><div class="row"><span>= Te quedan</span><b>${M(k.quedan)}</b></div><div class="mu" style="padding-top:8px">Colchón real al cierre de la semana: ${M(k.cierre)}. Si tu presupuesto lo supera, manda el colchón.</div></div>`;
   if(!k.ok)tips.push("Primero captura tus saldos en ⚙️ Más para que el plan sea real.");
-  if(k.libre<0)tips.push(`⚠️ Te faltan ${M(-k.libre)} para cubrir pagos${k.sv?" y ahorro":""} de esta semana. Evita gastos extra y no uses crédito para lo que no sea necesario.`);
-  else{tips.push(k.days>1?`Puedes gastar hasta ${M(dl)} por día (${M(k.libre)} en total esta semana). Lo que no gastes, muévelo a ahorro.`:`Hoy cierra la semana: te quedan ${M(k.libre)} libres. Lo que no gastes, muévelo a ahorro.`);
+  if(k.quedan<0)tips.push(`⚠️ Te pasaste por ${M(-k.quedan)} de lo que tenías para esta semana. Evita gastos extra y no uses crédito para lo que no sea necesario.`);
+  else{tips.push(`Te quedan ${M(k.quedan)} de tu presupuesto semanal (≈ ${M(k.quedan/Math.max(1,k.days))} al día lo que resta de la semana). Lo que no gastes, muévelo a ahorro.`);
     if(S.cards.length&&b)tips.push(`Si necesitas usar crédito, la mejor hoy es ${esc(b.c.name)}: pagarías hasta el ${fmtD(b.p)} (${b.days} días). Úsalo solo si lo pagas completo y sin salirte de tu libre.`)}
   if(k.cap!=null)tips.push(`Tope de gustos de la semana: te quedan ${M(k.cap)}. Orden de tu dinero: 1) pagos fijos y deudas, 2) ahorro, 3) gustos (tú, familia, salidas). Lo que pase del tope se va a ahorro.`);
   if(k.m.o>k.main+k.cash+k.mp+k.m.i)tips.push("Los pagos que faltan del mes superan tu dinero + ingresos esperados. Revisa tus gastos fijos.");
-  return alerts()+`<div class="c" style="text-align:center"><div class="mu">Libre para gastar esta semana</div><div class="big ${k.libre>=0?"pos":"neg"}" style="font-size:38px">${M(k.libre)}</div><div class="mu">${k.libre>=0?(k.days>1?"≈ "+M(dl)+" por día":"hoy cierra la semana"):"vas corto"} · quedan ${k.days} día(s)</div></div>
+  return alerts()+`<div class="c" style="text-align:center"><div class="mu">Te quedan para gastar esta semana</div><div class="big ${k.quedan>=0?"pos":"neg"}" style="font-size:38px">${M(k.quedan)}</div><div class="mu">${k.budget>0?"de tu presupuesto de "+M(k.budget)+" · llevas gastado "+M(k.gastado):"disponible hoy"} · quedan ${k.days} día(s)</div></div>
   <div class="c"><div class="mu">¿Puedo gastar un extra?</div><div class="g2" style="margin-top:6px"><input id="q" type="number" inputmode="decimal" placeholder="Monto (ej. 200)"><button class="pri" style="margin-top:0;padding:10px" onclick="canSpend()">Revisar</button></div><div id="qr" style="margin-top:8px;font-size:14px"></div></div><div class="g2"><div class="c"><div class="mu">Pagos esta semana</div><div class="big neg">${M(k.w.o)}</div></div><div class="c"><div class="mu">Ingresos esperados</div><div class="big pos">${M(k.w.i)}</div></div>
   <div class="c"><div class="mu">Pagos resto del mes</div><div class="big">${M(k.m.o)}</div></div><div class="c"><div class="mu">Ingresos resto del mes</div><div class="big">${M(k.m.i)}</div></div></div>
-  ${pendH}${brk}${nxt}<h2>Dónde debe estar tu dinero</h2><div class="c">${row("Cuenta principal + efectivo",Math.max(0,k.libre+k.w.o-k.w.i),k.main+k.cash,"libre + pagos de la semana")}${row("Caja Mercado Pago",k.mpT,k.mp,"apartado para tus pagos que vienen")}${row("Caja de ahorro",k.ah+k.sv,k.ah,k.sv?"mueve "+M(k.sv)+(k.cap!=null?" (lo que pasa de tu tope de gustos)":" esta semana ("+(S.cfg.rate||0)+"% de tu ingreso)"):(k.moved>0?"✓ ya apartaste "+M(k.moved)+" esta semana":"sin aporte esta semana"))}</div>
+  ${pendH}${brk}${nxt}<h2>Dónde debe estar tu dinero</h2><div class="c">${row("Cuenta principal + efectivo",Math.max(0,k.hoy+k.w.o),k.main+k.cash,"disponible hoy + pagos de la semana")}${row("Caja Mercado Pago",k.mpT,k.mp,"apartado para tus pagos que vienen")}${row("Caja de ahorro",k.ah+k.sv,k.ah,k.sv?"mueve "+M(k.sv)+(k.cap!=null?" (lo que pasa de tu tope de gustos)":" esta semana ("+(S.cfg.rate||0)+"% de tu ingreso)"):(k.moved>0?"✓ ya apartaste "+M(k.moved)+" esta semana":"sin aporte esta semana"))}</div>
   <h2>Asistente</h2><div class="c">${tips.map(t=>`<p style="margin:0 0 8px">${t}</p>`).join("")}<div class="mu">Guía automática con tus datos; no es asesoría financiera.</div></div>
   ${S.cards.length?`<h2>Crédito disponible</h2><div class="c">${S.cards.map(c=>`<div class="row"><span>💳 ${esc(c.name)}</span><span><b>${M((+c.limit||0)-used(c))}</b> <span class="mu">de ${M(+c.limit||0)}</span></span></div>`).join("")}</div>`:""}`;
 }
 
 function alerts(){
-  return S.cards.map(c=>({c,i:cardInfo(c)})).filter(x=>x.i.days<=5&&x.i.amount>0)
+  const ag=S.snap.date?Math.round((today()-pd(S.snap.date))/864e5):0;const old=ag>=7?`<div class="al">🔄 Tus saldos son de hace ${ag} días. Actualízalos en Más para que el plan sea real.</div>`:"";
+  return old+S.cards.map(c=>({c,i:cardInfo(c)})).filter(x=>x.i.days<=5&&x.i.amount>0)
    .map(x=>`<div class="al">⏰ <b>${esc(x.c.name)}</b>: paga ${M(x.i.amount)} ${x.i.days<=0?"hoy":"en "+x.i.days+" día(s)"} (límite ${fmtD(x.i.due)})</div>`).join("");
 }
 
 function vAdd(){
   const opts=["Efectivo","Débito",...S.cards.map(c=>c.name)];
   const rec=[...S.exp].reverse().slice(0,6),k=calc();
-  return `<div class="mu" style="text-align:center">Libre esta semana: <b class="${k.libre>=0?"pos":"neg"}">${M(k.libre)}</b></div><div class="c"><input id="a" class="amt" type="number" inputmode="decimal" placeholder="$0">
+  return `<div class="mu" style="text-align:center">Te quedan esta semana: <b class="${k.quedan>=0?"pos":"neg"}">${M(k.quedan)}</b></div><div class="c"><input id="a" class="amt" type="number" inputmode="decimal" placeholder="$0">
   <div class="chips">${CATS.map(([n,e])=>`<button class="chip ${n===cat?"on":""}" onclick="cat='${n}';render()">${e} ${n}</button>`).join("")}</div>
   <div class="g2"><select onchange="pm=this.value">${opts.map(o=>`<option value="${esc(o)}" ${o===pm?"selected":""}>${o==="Débito"?"Débito (mi cuenta)":esc(o)}</option>`).join("")}</select><input id="d" type="date" value="${iso(today())}"></div>
   <input id="n" placeholder="Nota (opcional)" style="margin-top:8px"><button class="pri" onclick="addExp()">Guardar gasto</button></div>
@@ -188,9 +191,11 @@ function vMore(){
 }
 function addInc(){const a=parseFloat($("#ex").value);if(!(a>0))return;S.inc.push({id:Date.now()+"",date:iso(today()),amount:a,src:$("#et").value});save();tab="plan";render()}
 function canSpend(){const a=parseFloat($("#q").value),k=calc(),o=$("#qr");if(!(a>0)){o.textContent="";return}
-  let t;if(a<=k.libre)t=`Sí. No toca tus pagos fijos ni tu ahorro. Te quedarían ${M(k.libre-a)} de libre esta semana.`;
-  else if(a<=k.libre+k.sv)t=`Se puede, pero sale de tu ahorro de la semana: aportarías ${M(k.sv-(a-k.libre))} en vez de ${M(k.sv)}. Tus pagos fijos siguen cubiertos.`;
-  else t=`Mejor no: te pasas ${M(a-Math.max(0,k.libre)-k.sv)} de lo que tienes libre y de ahorro, y tendrías que tocar lo apartado para tus pagos fijos.`;
+  const c=Math.max(0,k.cierre);let t;
+  if(a<=k.quedan)t=`Sí. Está dentro de tu presupuesto de la semana; te quedarían ${M(k.quedan-a)}.`;
+  else if(a<=c)t=`Te pasas de tu presupuesto semanal por ${M(a-Math.max(0,k.quedan))}. Hay colchón para cubrirlo, pero tendrías que gastar menos la próxima semana.`;
+  else if(a<=c+k.sv)t=`Solo sacándolo de tu ahorro de la semana: aportarías ${M(k.sv-(a-c))} en vez de ${M(k.sv)}. Tus pagos fijos siguen cubiertos.`;
+  else t=`Mejor no: te pasas ${M(a-c-k.sv)} de lo que tienes libre y de ahorro, y tendrías que tocar lo apartado para tus pagos fijos.`;
   o.textContent=t}
 function resetAll(){if(confirm("¿Borrar TODOS los datos de este dispositivo? Genera un respaldo antes si lo quieres guardar.")){try{localStorage.removeItem("fin1")}catch(e){}location.reload()}}
 function saveSnap(){S.hist=S.hist||[];if(!S.hist.length&&S.snap.date)S.hist.push({date:S.snap.date,ts:+S.snap.ts||0,ah:+S.snap.ah||0});S.snap={date:iso(today()),ts:Date.now(),main:+$("#s1").value||0,cash:+$("#s2").value||0,mp:+$("#s3").value||0,ah:+$("#s4").value||0};S.hist.push({date:S.snap.date,ts:S.snap.ts,ah:S.snap.ah});S.hist=S.hist.slice(-60);S.cfg.rate=+$("#s5").value||0;S.cfg.gustos=+$("#s6").value||0;save();tab="plan";render()}
